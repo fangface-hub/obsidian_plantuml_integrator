@@ -2,14 +2,15 @@ import {
     acceptCompletion,
     autocompletion,
     completionStatus,
+    snippet,
     startCompletion,
     type Completion,
     type CompletionContext,
     type CompletionResult,
     type CompletionSource
 } from "@codemirror/autocomplete";
-import { EditorState, Prec, type Extension } from "@codemirror/state";
-import { keymap, type EditorView } from "@codemirror/view";
+import { EditorState, Prec, StateField, type Extension } from "@codemirror/state";
+import { keymap, showPanel, type EditorView, type Panel } from "@codemirror/view";
 import {
     App,
     ButtonComponent,
@@ -26,7 +27,8 @@ import {
     TFolder,
     TextAreaComponent,
     editorInfoField,
-    requestUrl
+    requestUrl,
+    setIcon
 } from "obsidian";
 import * as plantumlEncoder from "plantuml-encoder";
 
@@ -51,6 +53,7 @@ interface PlantumlIntegratorSettings {
   localJarPath: string;
   javaCommand: string;
   timeoutMs: number;
+  showToolbar: boolean;
 }
 
 const DEFAULT_SETTINGS: PlantumlIntegratorSettings = {
@@ -60,8 +63,59 @@ const DEFAULT_SETTINGS: PlantumlIntegratorSettings = {
   localServerUrl: "http://127.0.0.1:8080/svg",
   localJarPath: "",
   javaCommand: "javaw.exe",
-  timeoutMs: 10000
+  timeoutMs: 10000,
+  showToolbar: true
 };
+
+interface ToolbarTemplate {
+  icon: string;
+  title: string;
+  template: string;
+}
+
+// Snippet syntax: ${n:placeholder} marks tab stops.
+const PLANTUML_TOOLBAR_TEMPLATES: readonly ToolbarTemplate[] = [
+  { icon: "file-code-2", title: "Diagram block (@startuml ... @enduml)", template: "@startuml\n${}\n@enduml" },
+  { icon: "user-round", title: "Participant", template: "participant ${Name}" },
+  { icon: "user", title: "Actor", template: "actor ${Name}" },
+  { icon: "message-square", title: "Sequence message (A -> B: message)", template: "${A} -> ${B}: ${message}" },
+  { icon: "arrow-right", title: "Solid arrow (->)", template: "->" },
+  { icon: "move-right", title: "Dashed arrow (-->)", template: "-->" },
+  { icon: "fast-forward", title: "Async arrow (->>)", template: "->>" },
+  { icon: "arrow-left-right", title: "Bidirectional arrow (<->)", template: "<->" },
+  { icon: "arrow-left", title: "Reverse arrow (<-)", template: "<-" },
+  { icon: "git-branch", title: "Dependency relation (..>)", template: "..>" },
+  { icon: "git-merge", title: "Inheritance relation (--|>)", template: "--|>" },
+  { icon: "git-pull-request", title: "Realization relation (..|>)", template: "..|>" },
+  { icon: "boxes", title: "Composition relation (*--)", template: "*--" },
+  { icon: "circle-dot", title: "Aggregation relation (o--)", template: "o--" },
+  { icon: "minus", title: "Association line (--)", template: "--" },
+  { icon: "list-filter", title: "Alt / else block", template: "alt ${condition}\n  ${}\nelse ${other}\n  \nend" },
+  { icon: "repeat", title: "Loop block", template: "loop ${condition}\n  ${}\nend" },
+  { icon: "table-2", title: "Class", template: "class ${Name} {\n  ${+field: Type}\n  ${+method(): void}\n}" },
+  { icon: "square-dashed", title: "Interface", template: "interface ${Name} {\n  ${}\n}" },
+  { icon: "list", title: "Enum", template: "enum ${Name} {\n  ${VALUE}\n}" },
+  { icon: "component", title: "Component", template: "component [${Name}]" },
+  { icon: "package", title: "Package", template: "package ${Name} {\n  ${}\n}" },
+  { icon: "target", title: "Use case", template: "usecase \"${Name}\" as ${UC1}" },
+  { icon: "circle", title: "State", template: "state ${Name}" },
+  { icon: "workflow", title: "Activity step", template: ":${action};" },
+  { icon: "git-fork", title: "Activity if / else block", template: "if (${condition}) then (yes)\n  ${}\nelse (no)\n  \nendif" },
+  { icon: "sticky-note", title: "Note", template: "note ${right} of ${Name}\n  ${text}\nend note" },
+  { icon: "heading", title: "Title", template: "title ${Title}" },
+  { icon: "sliders-horizontal", title: "Skinparam", template: "skinparam ${name} ${value}" },
+  { icon: "file-input", title: "Include", template: "!include ${path}" },
+  { icon: "rectangle-horizontal", title: "Rectangle", template: "rectangle \"${Name}\" as ${Rect1}" },
+  { icon: "circle", title: "Circle", template: "circle \"${Name}\" as ${Circle1}" },
+  { icon: "cloud", title: "Cloud", template: "cloud \"${Name}\" as ${Cloud1}" },
+  { icon: "database", title: "Database", template: "database \"${Name}\" as ${Database1}" },
+  { icon: "folder", title: "Folder", template: "folder \"${Name}\" as ${Folder1}" },
+  { icon: "square", title: "Frame", template: "frame \"${Name}\" {\n  ${}\n}" },
+  { icon: "box", title: "Node", template: "node \"${Name}\" as ${Node1}" },
+  { icon: "hexagon", title: "Entity", template: "entity \"${Name}\" as ${Entity1}" },
+  { icon: "layers-2", title: "Boundary", template: "boundary \"${Name}\" as ${Boundary1}" },
+  { icon: "square-stack", title: "Control", template: "control \"${Name}\" as ${Control1}" }
+];
 
 const PLANTUML_COMPLETIONS: readonly Completion[] = [
   "@startuml",
@@ -136,6 +190,7 @@ interface ExpandResult {
 
 export default class PlantumlIntegratorPlugin extends Plugin {
   settings!: PlantumlIntegratorSettings;
+  private editorExtensions: Extension[] = [];
   private includeCache = new Map<string, IncludeCacheEntry>();
   private renderBindings = new Map<string, RenderBinding>();
 
@@ -143,7 +198,9 @@ export default class PlantumlIntegratorPlugin extends Plugin {
     await this.loadSettings();
 
     this.registerExtensions(["puml"], "markdown");
-    this.registerEditorExtension(this.buildPlantumlCompletionExtension());
+    this.editorExtensions.push(this.buildPlantumlCompletionExtension());
+    this.refreshToolbarExtension();
+    this.registerEditorExtension(this.editorExtensions);
 
     this.registerMarkdownCodeBlockProcessor("plantuml", async (source, el, ctx) => {
       await this.renderPlantumlCodeBlock(source, el, ctx, "plantuml");
@@ -201,6 +258,60 @@ export default class PlantumlIntegratorPlugin extends Plugin {
         }
       ]))
     ];
+  }
+
+  // Rebuilds the toolbar extension in place and asks Obsidian to reconfigure open editors.
+  refreshToolbarExtension(): void {
+    this.editorExtensions.length = 1;
+    if (this.settings.showToolbar) {
+      this.editorExtensions.push(this.buildPlantumlToolbarExtension());
+    }
+    this.app.workspace.updateOptions();
+  }
+
+  private buildPlantumlToolbarExtension(): Extension {
+    const activeField = StateField.define<boolean>({
+      create: (state) => this.isPlantumlToolbarContext(state),
+      update: (value, tr) =>
+        tr.docChanged || tr.selection || tr.startState.field(editorInfoField, false) !== tr.state.field(editorInfoField, false)
+          ? this.isPlantumlToolbarContext(tr.state)
+          : value,
+      provide: (field) => showPanel.from(field, (active) => (active ? (view) => this.createToolbarPanel(view) : null))
+    });
+
+    return activeField;
+  }
+
+  private isPlantumlToolbarContext(state: EditorState): boolean {
+    const info = state.field(editorInfoField, false);
+    if (info?.file?.extension.toLowerCase() === "puml") {
+      return true;
+    }
+
+    return this.isInsidePlantumlCodeBlock(state, state.selection.main.head);
+  }
+
+  private createToolbarPanel(view: EditorView): Panel {
+    const dom = createDiv({ cls: "plantuml-integrator-toolbar" });
+
+    for (const item of PLANTUML_TOOLBAR_TEMPLATES) {
+      const button = dom.createEl("button", {
+        cls: "plantuml-integrator-toolbar-button",
+        attr: { "aria-label": item.title }
+      });
+      button.type = "button";
+      button.title = item.title;
+      setIcon(button, item.icon);
+      // Keep editor focus and selection when clicking.
+      button.addEventListener("mousedown", (event) => event.preventDefault());
+      button.addEventListener("click", () => {
+        const { from, to } = view.state.selection.main;
+        snippet(item.template)(view, null, from, to);
+        view.focus();
+      });
+    }
+
+    return { dom, top: true };
   }
 
   private getPlantumlCompletions(context: CompletionContext): CompletionResult | null {
@@ -1286,6 +1397,23 @@ class PlantumlIntegratorSettingTab extends PluginSettingTab {
 
       platformInfoEl.setText(platformLabel ? `Platform: ${platformLabel}` : "");
     };
+
+    new Setting(containerEl)
+      .setName("Editing")
+      .setHeading();
+
+    new Setting(containerEl)
+      .setName("Show template toolbar")
+      .setDesc("Show a toolbar of element templates while editing plantuml code.")
+      .addToggle((toggle) => {
+        toggle
+          .setValue(this.plugin.settings.showToolbar)
+          .onChange(async (value) => {
+            this.plugin.settings.showToolbar = value;
+            await this.plugin.saveSettings();
+            this.plugin.refreshToolbarExtension();
+          });
+      });
 
     new Setting(containerEl)
       .setName("Rendering")
