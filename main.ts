@@ -2,14 +2,15 @@ import {
     acceptCompletion,
     autocompletion,
     completionStatus,
+    snippet,
     startCompletion,
     type Completion,
     type CompletionContext,
     type CompletionResult,
     type CompletionSource
 } from "@codemirror/autocomplete";
-import { EditorState, Prec, type Extension } from "@codemirror/state";
-import { keymap, type EditorView } from "@codemirror/view";
+import { EditorState, Prec, StateField, type Extension } from "@codemirror/state";
+import { keymap, showPanel, type EditorView, type Panel } from "@codemirror/view";
 import {
     App,
     ButtonComponent,
@@ -51,6 +52,7 @@ interface PlantumlIntegratorSettings {
   localJarPath: string;
   javaCommand: string;
   timeoutMs: number;
+  showToolbar: boolean;
 }
 
 const DEFAULT_SETTINGS: PlantumlIntegratorSettings = {
@@ -60,8 +62,49 @@ const DEFAULT_SETTINGS: PlantumlIntegratorSettings = {
   localServerUrl: "http://127.0.0.1:8080/svg",
   localJarPath: "",
   javaCommand: "javaw.exe",
-  timeoutMs: 10000
+  timeoutMs: 10000,
+  showToolbar: true
 };
+
+interface ToolbarTemplate {
+  label: string;
+  title: string;
+  template: string;
+}
+
+// Snippet syntax: ${n:placeholder} marks tab stops.
+const PLANTUML_TOOLBAR_TEMPLATES: readonly ToolbarTemplate[] = [
+  { label: "@startuml", title: "Diagram block", template: "@startuml\n${}\n@enduml" },
+  { label: "participant", title: "Participant", template: "participant ${Name}" },
+  { label: "actor", title: "Actor", template: "actor ${Name}" },
+  { label: "message", title: "Sequence message", template: "${A} -> ${B}: ${message}" },
+  { label: "->", title: "Arrow", template: "->" },
+  { label: "-->", title: "Dashed arrow", template: "-->" },
+  { label: "->>", title: "Async arrow", template: "->>" },
+  { label: "<->", title: "Bidirectional arrow", template: "<->" },
+  { label: "<-", title: "Reverse arrow", template: "<-" },
+  { label: "..>", title: "Dependency", template: "..>" },
+  { label: "--|>", title: "Inheritance", template: "--|>" },
+  { label: "..|>", title: "Realization", template: "..|>" },
+  { label: "*--", title: "Composition", template: "*--" },
+  { label: "o--", title: "Aggregation", template: "o--" },
+  { label: "--", title: "Association line", template: "--" },
+  { label: "alt", title: "Alt / else block", template: "alt ${condition}\n  ${}\nelse ${other}\n  \nend" },
+  { label: "loop", title: "Loop block", template: "loop ${condition}\n  ${}\nend" },
+  { label: "class", title: "Class", template: "class ${Name} {\n  ${+field: Type}\n  ${+method(): void}\n}" },
+  { label: "interface", title: "Interface", template: "interface ${Name} {\n  ${}\n}" },
+  { label: "enum", title: "Enum", template: "enum ${Name} {\n  ${VALUE}\n}" },
+  { label: "component", title: "Component", template: "component [${Name}]" },
+  { label: "package", title: "Package", template: "package ${Name} {\n  ${}\n}" },
+  { label: "usecase", title: "Use case", template: "usecase \"${Name}\" as ${UC1}" },
+  { label: "state", title: "State", template: "state ${Name}" },
+  { label: "activity", title: "Activity step", template: ":${action};" },
+  { label: "if", title: "Activity if", template: "if (${condition}) then (yes)\n  ${}\nelse (no)\n  \nendif" },
+  { label: "note", title: "Note", template: "note ${right} of ${Name}\n  ${text}\nend note" },
+  { label: "title", title: "Title", template: "title ${Title}" },
+  { label: "skinparam", title: "Skinparam", template: "skinparam ${name} ${value}" },
+  { label: "!include", title: "Include", template: "!include ${path}" }
+];
 
 const PLANTUML_COMPLETIONS: readonly Completion[] = [
   "@startuml",
@@ -136,6 +179,7 @@ interface ExpandResult {
 
 export default class PlantumlIntegratorPlugin extends Plugin {
   settings!: PlantumlIntegratorSettings;
+  private editorExtensions: Extension[] = [];
   private includeCache = new Map<string, IncludeCacheEntry>();
   private renderBindings = new Map<string, RenderBinding>();
 
@@ -143,7 +187,9 @@ export default class PlantumlIntegratorPlugin extends Plugin {
     await this.loadSettings();
 
     this.registerExtensions(["puml"], "markdown");
-    this.registerEditorExtension(this.buildPlantumlCompletionExtension());
+    this.editorExtensions.push(this.buildPlantumlCompletionExtension());
+    this.refreshToolbarExtension();
+    this.registerEditorExtension(this.editorExtensions);
 
     this.registerMarkdownCodeBlockProcessor("plantuml", async (source, el, ctx) => {
       await this.renderPlantumlCodeBlock(source, el, ctx, "plantuml");
@@ -201,6 +247,56 @@ export default class PlantumlIntegratorPlugin extends Plugin {
         }
       ]))
     ];
+  }
+
+  // Rebuilds the toolbar extension in place and asks Obsidian to reconfigure open editors.
+  refreshToolbarExtension(): void {
+    this.editorExtensions.length = 1;
+    if (this.settings.showToolbar) {
+      this.editorExtensions.push(this.buildPlantumlToolbarExtension());
+    }
+    this.app.workspace.updateOptions();
+  }
+
+  private buildPlantumlToolbarExtension(): Extension {
+    const activeField = StateField.define<boolean>({
+      create: (state) => this.isPlantumlToolbarContext(state),
+      update: (value, tr) =>
+        tr.docChanged || tr.selection || tr.startState.field(editorInfoField, false) !== tr.state.field(editorInfoField, false)
+          ? this.isPlantumlToolbarContext(tr.state)
+          : value,
+      provide: (field) => showPanel.from(field, (active) => (active ? (view) => this.createToolbarPanel(view) : null))
+    });
+
+    return activeField;
+  }
+
+  private isPlantumlToolbarContext(state: EditorState): boolean {
+    const info = state.field(editorInfoField, false);
+    if (info?.file?.extension.toLowerCase() === "puml") {
+      return true;
+    }
+
+    return this.isInsidePlantumlCodeBlock(state, state.selection.main.head);
+  }
+
+  private createToolbarPanel(view: EditorView): Panel {
+    const dom = createDiv({ cls: "plantuml-integrator-toolbar" });
+
+    for (const item of PLANTUML_TOOLBAR_TEMPLATES) {
+      const button = dom.createEl("button", { text: item.label, cls: "plantuml-integrator-toolbar-button" });
+      button.type = "button";
+      button.title = item.title;
+      // Keep editor focus and selection when clicking.
+      button.addEventListener("mousedown", (event) => event.preventDefault());
+      button.addEventListener("click", () => {
+        const { from, to } = view.state.selection.main;
+        snippet(item.template)(view, null, from, to);
+        view.focus();
+      });
+    }
+
+    return { dom, top: true };
   }
 
   private getPlantumlCompletions(context: CompletionContext): CompletionResult | null {
@@ -1286,6 +1382,23 @@ class PlantumlIntegratorSettingTab extends PluginSettingTab {
 
       platformInfoEl.setText(platformLabel ? `Platform: ${platformLabel}` : "");
     };
+
+    new Setting(containerEl)
+      .setName("Editing")
+      .setHeading();
+
+    new Setting(containerEl)
+      .setName("Show template toolbar")
+      .setDesc("Show a toolbar of element templates while editing plantuml code.")
+      .addToggle((toggle) => {
+        toggle
+          .setValue(this.plugin.settings.showToolbar)
+          .onChange(async (value) => {
+            this.plugin.settings.showToolbar = value;
+            await this.plugin.saveSettings();
+            this.plugin.refreshToolbarExtension();
+          });
+      });
 
     new Setting(containerEl)
       .setName("Rendering")
