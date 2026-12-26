@@ -27,7 +27,8 @@ import {
     TFolder,
     TextAreaComponent,
     editorInfoField,
-    requestUrl
+    requestUrl,
+    setIcon
 } from "obsidian";
 import * as plantumlEncoder from "plantuml-encoder";
 
@@ -67,43 +68,53 @@ const DEFAULT_SETTINGS: PlantumlIntegratorSettings = {
 };
 
 interface ToolbarTemplate {
-  label: string;
+  icon: string;
   title: string;
   template: string;
 }
 
 // Snippet syntax: ${n:placeholder} marks tab stops.
 const PLANTUML_TOOLBAR_TEMPLATES: readonly ToolbarTemplate[] = [
-  { label: "@startuml", title: "Diagram block", template: "@startuml\n${}\n@enduml" },
-  { label: "participant", title: "Participant", template: "participant ${Name}" },
-  { label: "actor", title: "Actor", template: "actor ${Name}" },
-  { label: "message", title: "Sequence message", template: "${A} -> ${B}: ${message}" },
-  { label: "->", title: "Arrow", template: "->" },
-  { label: "-->", title: "Dashed arrow", template: "-->" },
-  { label: "->>", title: "Async arrow", template: "->>" },
-  { label: "<->", title: "Bidirectional arrow", template: "<->" },
-  { label: "<-", title: "Reverse arrow", template: "<-" },
-  { label: "..>", title: "Dependency", template: "..>" },
-  { label: "--|>", title: "Inheritance", template: "--|>" },
-  { label: "..|>", title: "Realization", template: "..|>" },
-  { label: "*--", title: "Composition", template: "*--" },
-  { label: "o--", title: "Aggregation", template: "o--" },
-  { label: "--", title: "Association line", template: "--" },
-  { label: "alt", title: "Alt / else block", template: "alt ${condition}\n  ${}\nelse ${other}\n  \nend" },
-  { label: "loop", title: "Loop block", template: "loop ${condition}\n  ${}\nend" },
-  { label: "class", title: "Class", template: "class ${Name} {\n  ${+field: Type}\n  ${+method(): void}\n}" },
-  { label: "interface", title: "Interface", template: "interface ${Name} {\n  ${}\n}" },
-  { label: "enum", title: "Enum", template: "enum ${Name} {\n  ${VALUE}\n}" },
-  { label: "component", title: "Component", template: "component [${Name}]" },
-  { label: "package", title: "Package", template: "package ${Name} {\n  ${}\n}" },
-  { label: "usecase", title: "Use case", template: "usecase \"${Name}\" as ${UC1}" },
-  { label: "state", title: "State", template: "state ${Name}" },
-  { label: "activity", title: "Activity step", template: ":${action};" },
-  { label: "if", title: "Activity if", template: "if (${condition}) then (yes)\n  ${}\nelse (no)\n  \nendif" },
-  { label: "note", title: "Note", template: "note ${right} of ${Name}\n  ${text}\nend note" },
-  { label: "title", title: "Title", template: "title ${Title}" },
-  { label: "skinparam", title: "Skinparam", template: "skinparam ${name} ${value}" },
-  { label: "!include", title: "Include", template: "!include ${path}" }
+  { icon: "file-code-2", title: "Diagram block (@startuml ... @enduml)", template: "@startuml\n${}\n@enduml" },
+  { icon: "user-round", title: "Participant", template: "participant ${Name}" },
+  { icon: "user", title: "Actor", template: "actor ${Name}" },
+  { icon: "message-square", title: "Sequence message (A -> B: message)", template: "${A} -> ${B}: ${message}" },
+  { icon: "arrow-right", title: "Solid arrow (->)", template: "->" },
+  { icon: "move-right", title: "Dashed arrow (-->)", template: "-->" },
+  { icon: "fast-forward", title: "Async arrow (->>)", template: "->>" },
+  { icon: "arrow-left-right", title: "Bidirectional arrow (<->)", template: "<->" },
+  { icon: "arrow-left", title: "Reverse arrow (<-)", template: "<-" },
+  { icon: "git-branch", title: "Dependency relation (..>)", template: "..>" },
+  { icon: "git-merge", title: "Inheritance relation (--|>)", template: "--|>" },
+  { icon: "git-pull-request", title: "Realization relation (..|>)", template: "..|>" },
+  { icon: "boxes", title: "Composition relation (*--)", template: "*--" },
+  { icon: "circle-dot", title: "Aggregation relation (o--)", template: "o--" },
+  { icon: "minus", title: "Association line (--)", template: "--" },
+  { icon: "list-filter", title: "Alt / else block", template: "alt ${condition}\n  ${}\nelse ${other}\n  \nend" },
+  { icon: "repeat", title: "Loop block", template: "loop ${condition}\n  ${}\nend" },
+  { icon: "table-2", title: "Class", template: "class ${Name} {\n  ${+field: Type}\n  ${+method(): void}\n}" },
+  { icon: "square-dashed", title: "Interface", template: "interface ${Name} {\n  ${}\n}" },
+  { icon: "list", title: "Enum", template: "enum ${Name} {\n  ${VALUE}\n}" },
+  { icon: "component", title: "Component", template: "component [${Name}]" },
+  { icon: "package", title: "Package", template: "package ${Name} {\n  ${}\n}" },
+  { icon: "target", title: "Use case", template: "usecase \"${Name}\" as ${UC1}" },
+  { icon: "circle", title: "State", template: "state ${Name}" },
+  { icon: "workflow", title: "Activity step", template: ":${action};" },
+  { icon: "git-fork", title: "Activity if / else block", template: "if (${condition}) then (yes)\n  ${}\nelse (no)\n  \nendif" },
+  { icon: "sticky-note", title: "Note", template: "note ${right} of ${Name}\n  ${text}\nend note" },
+  { icon: "heading", title: "Title", template: "title ${Title}" },
+  { icon: "sliders-horizontal", title: "Skinparam", template: "skinparam ${name} ${value}" },
+  { icon: "file-input", title: "Include", template: "!include ${path}" },
+  { icon: "rectangle-horizontal", title: "Rectangle", template: "rectangle \"${Name}\" as ${Rect1}" },
+  { icon: "circle", title: "Circle", template: "circle \"${Name}\" as ${Circle1}" },
+  { icon: "cloud", title: "Cloud", template: "cloud \"${Name}\" as ${Cloud1}" },
+  { icon: "database", title: "Database", template: "database \"${Name}\" as ${Database1}" },
+  { icon: "folder", title: "Folder", template: "folder \"${Name}\" as ${Folder1}" },
+  { icon: "square", title: "Frame", template: "frame \"${Name}\" {\n  ${}\n}" },
+  { icon: "box", title: "Node", template: "node \"${Name}\" as ${Node1}" },
+  { icon: "hexagon", title: "Entity", template: "entity \"${Name}\" as ${Entity1}" },
+  { icon: "layers-2", title: "Boundary", template: "boundary \"${Name}\" as ${Boundary1}" },
+  { icon: "square-stack", title: "Control", template: "control \"${Name}\" as ${Control1}" }
 ];
 
 const PLANTUML_COMPLETIONS: readonly Completion[] = [
@@ -284,9 +295,13 @@ export default class PlantumlIntegratorPlugin extends Plugin {
     const dom = createDiv({ cls: "plantuml-integrator-toolbar" });
 
     for (const item of PLANTUML_TOOLBAR_TEMPLATES) {
-      const button = dom.createEl("button", { text: item.label, cls: "plantuml-integrator-toolbar-button" });
+      const button = dom.createEl("button", {
+        cls: "plantuml-integrator-toolbar-button",
+        attr: { "aria-label": item.title }
+      });
       button.type = "button";
       button.title = item.title;
+      setIcon(button, item.icon);
       // Keep editor focus and selection when clicking.
       button.addEventListener("mousedown", (event) => event.preventDefault());
       button.addEventListener("click", () => {

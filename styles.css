@@ -44,7 +44,15 @@
 }
 
 .plantuml-integrator-toolbar-button {
-  padding: 2px 8px;
-  font-size: var(--font-ui-smaller);
-  height: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 4px;
+}
+
+.plantuml-integrator-toolbar-button svg {
+  width: 16px;
+  height: 16px;
 }
