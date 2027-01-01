@@ -13,7 +13,7 @@ An Obsidian plugin that renders PlantUML diagrams and is ready for Community Plu
 
 ### Code block rendering image
 
-![Code block rendering image](code_block.drawio.svg)
+![Code block rendering image](docs/images/code-block.png)
 
 ## Render Modes
 
@@ -150,7 +150,7 @@ Replace the Java executable and JAR path with values that match your environment
 
 ### Settings screen image
 
-![Settings screen image](setting_image.drawio.svg)
+![Settings screen image](docs/images/settings.png)
 
 | Setting | Description | Default |
 | --- | --- | --- |

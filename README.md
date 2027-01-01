@@ -28,6 +28,12 @@ Alice -> Bob: Hello
 
 ![Code block rendering](docs/images/code-block.png)
 
+### Template toolbar
+
+While the cursor is inside a `plantuml` code block in the editor, a toolbar of element templates (participant, actor, message, note, and more) is shown. Click a button to insert that template. It can be turned off in the settings.
+
+![Template toolbar](docs/images/toolbar.png)
+
 ### Embed a `.puml` file
 
 Embed a file with `![[diagram.puml]]`. Files pulled in with `!include` are tracked, and the diagram re-renders when they change.
