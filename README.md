@@ -10,6 +10,8 @@ Requires Obsidian 1.5.0 or later. Works on desktop and mobile (local jar mode ne
 1. Click **Browse**, search for **PlantUML Integrator**, then click **Install**.
 1. Click **Enable**.
 
+![PlantUML Integrator enabled in Community plugins](docs/images/install.png)
+
 ## Usage
 
 ### Render a code block
@@ -37,6 +39,8 @@ Right-click a rendered diagram to:
 - Clear the cache and re-render only that diagram.
 - Copy the local server start command.
 - Copy the login startup command.
+
+![Right-click menu](docs/images/context-menu.png)
 
 ### Per-diagram alignment and style
 
@@ -79,11 +83,15 @@ Alice -> Bob: Hello
 
 If rendering fails in local jar mode, the error message shows the same **Local server start command** and **Login startup command** as the settings.
 
+![Render error in local jar mode](docs/images/render-error.png)
+
 ## Settings
 
 Open **Settings → PlantUML Integrator**.
 
 ![Settings](docs/images/settings.png)
+
+![Command settings](docs/images/settings-commands.png)
 
 | Setting | Description | Default |
 | --- | --- | --- |
