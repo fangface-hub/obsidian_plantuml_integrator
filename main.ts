@@ -1285,12 +1285,12 @@ export default class PlantumlIntegratorPlugin extends Plugin {
       message,
       "Tip: Start a local PlantUML server and try again.",
       "Server URL example: http://127.0.0.1:8080/svg",
-      `Start command: ${command}`
+      `Local server start command: ${command}`
     ];
 
     if (startupCommand && platformLabel) {
-      lines.push(`Start at login (${platformLabel}): ${startupCommand}`);
-      lines.push("See README for the full setup steps.");
+      lines.push(`Login startup command (${platformLabel}): ${startupCommand}`);
+      lines.push("See DEVELOP.md for the full setup steps.");
     }
 
     return lines.join("\n");
