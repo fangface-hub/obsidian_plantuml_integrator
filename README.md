@@ -118,7 +118,7 @@ Open **Settings → PlantUML Integrator**.
 
 ## Development
 
-See [DEVELOP.md](DEVELOP.md) for build, lint, and release instructions.
+See [DEVELOPMENT.md](DEVELOPMENT.md) for build, lint, and release instructions.
 
 ## License
 

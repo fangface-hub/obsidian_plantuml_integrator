@@ -1290,7 +1290,7 @@ export default class PlantumlIntegratorPlugin extends Plugin {
 
     if (startupCommand && platformLabel) {
       lines.push(`Login startup command (${platformLabel}): ${startupCommand}`);
-      lines.push("See DEVELOP.md for the full setup steps.");
+      lines.push("See DEVELOPMENT.md for the full setup steps.");
     }
 
     return lines.join("\n");
